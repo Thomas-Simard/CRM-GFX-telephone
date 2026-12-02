@@ -245,6 +245,7 @@
 const STAGES_DEFAUT = [
   { nom:'Prospect',       type:'progression' },
   { nom:'Ne réponds pas', type:'cote' },
+  { nom:'Appel libre',    type:'cote' },
   { nom:'Suivi à faire',  type:'progression' },
   { nom:'1er appel',      type:'progression' },
   { nom:'2e appel',       type:'progression' },
@@ -281,6 +282,7 @@ function tacheCategorieAJour(t){
   return Object.keys(patch).length ? { ...t, ...patch } : t;
 }
 let STAGES_CONFIG = STAGES_DEFAUT.slice();
+const ETAPE_APPEL_LIBRE = 'Appel libre';
 let STAGES = STAGES_DEFAUT.map(x => x.nom);
 let TYPES_PAR_ETAPE = {};
 let TASK_CATEGORIES = TASK_CATEGORIES_DEFAUT.slice();
@@ -1233,6 +1235,7 @@ function primeMensuellePolice(p){
   const an = Number(p.prime) || 0;
   return an ? Math.round(an / 12 * 100) / 100 : '';
 }
+function sansAccentsMin(x){ return String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim(); }
 function policeIntacte(p){
   return !!p && p.statut === 'Recommandé' && !p.dateVente && !String(p.numero || '').trim() && !p.ajusteAilleurs;
 }
@@ -1337,6 +1340,12 @@ function appliquerReglages(r){
   // Deux étapes homonymes rendraient le kanban ambigu : on ne garde que la première.
   const vues = new Set();
   const cfgUnique = cfg.filter(x => { if(vues.has(x.nom)) return false; vues.add(x.nom); return true; });
+  // « Appel libre » ajoutée une seule fois aux étapes déjà personnalisées ; si on la retire
+  // ensuite dans les réglages, la marque « appelLibre » l'empêche de revenir.
+  if(cfgUnique.length && !reg.appelLibre && !cfgUnique.some(x => sansAccentsMin(x.nom) === sansAccentsMin(ETAPE_APPEL_LIBRE))){
+    const apres = cfgUnique.findIndex(x => x.nom === 'Ne réponds pas');
+    cfgUnique.splice(apres === -1 ? cfgUnique.length : apres + 1, 0, { nom: ETAPE_APPEL_LIBRE, type: 'cote' });
+  }
   STAGES_CONFIG = (cfgUnique.length ? cfgUnique : STAGES_DEFAUT).map(x => ({ nom: x.nom, type: x.type || 'progression' }));
   STAGES = STAGES_CONFIG.map(x => x.nom);
   TYPES_PAR_ETAPE = {};
@@ -1901,7 +1910,7 @@ var CRM_METHODES = {
     return val;
   }
 };
-var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
+var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","ETAPE_APPEL_LIBRE","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","sansAccentsMin","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
 </script>
   <script>// Calendrier façon Google Agenda : la logique COMMUNE au CRM pour ordinateur et à la version
 // téléphone (mobile/). Ici, rien ne dessine : les deux écrans reçoivent les mêmes vues, les
