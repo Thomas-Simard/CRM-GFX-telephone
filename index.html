@@ -391,9 +391,17 @@ const SEQUENCES_DEFAUT = [
     { jours:14, texte:'Message texte — relance',        categorie:'Message texte',
       message:'Bonjour {{prenom}}, {{conseiller}} ici. Je voulais savoir si vous aviez eu le temps de regarder la soumission que je vous ai envoyée. Je peux répondre à vos questions en quelques minutes si ça aide.' },
     { jours:30, texte:'Appel — relance',                categorie:'Appel' },
-    { jours:60, texte:'Appel — dernière relance',       categorie:'Appel' } ] }
+    { jours:60, texte:'Appel — dernière relance',       categorie:'Appel' } ] },
+  // Thomas, 4 déc. 2026 : recontacter un client existant pour un suivi (ni un prospect, ni un no-show).
+  { id:'seq-suivi-client', nom:'Suivi à faire', etapes:[
+    { jours:1,  texte:'Appel — suivi client',        categorie:'Appel' },
+    { jours:3,  texte:'Appel — suivi, 2e tentative', categorie:'Appel' },
+    { jours:7,  texte:'Appel — suivi, 3e tentative', categorie:'Appel' },
+    { jours:14, texte:'Appel — suivi, relance',      categorie:'Appel' },
+    { jours:21, texte:'Appel — suivi, relance',      categorie:'Appel' },
+    { jours:30, texte:'Appel — suivi, dernière relance', categorie:'Appel' } ] }
 ];
-const SEQUENCES_BASE_AJOUTEES = ['seq-nouveau-lead'];
+const SEQUENCES_BASE_AJOUTEES = ['seq-nouveau-lead', 'seq-suivi-client'];
 let SEQUENCES_SUIVI = SEQUENCES_DEFAUT.map(s => ({ ...s, etapes: s.etapes.map(e => ({ ...e })) }));
 function normaliserSequences(brut){
   if(!Array.isArray(brut) || !brut.length) return null;
@@ -1364,9 +1372,11 @@ function appliquerReglages(r){
   // à ses réglages. Elle s'ajoute donc une fois, comme les catégories de base ; dès qu'on
   // retouche les séquences, `sequencesBaseAjoutees` est écrit et on peut la retirer pour de bon.
   const seqs = normaliserSequences(reg.sequences);
-  if(seqs && reg.sequencesBaseAjoutees !== true){
+  const basesVues = reg.sequencesBaseAjoutees === true ? ['seq-nouveau-lead']
+    : (Array.isArray(reg.sequencesBaseAjoutees) ? reg.sequencesBaseAjoutees : []);
+  if(seqs){
     SEQUENCES_BASE_AJOUTEES.forEach(id => {
-      if(seqs.some(s => s.id === id)) return;
+      if(basesVues.indexOf(id) !== -1 || seqs.some(s => s.id === id)) return;
       const base = SEQUENCES_DEFAUT.find(s => s.id === id);
       if(base) seqs.push({ ...base, etapes: base.etapes.map(e => ({ ...e })) });
     });
