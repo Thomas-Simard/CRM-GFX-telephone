@@ -477,7 +477,7 @@ function tacheDeplacee(t, date, heure){
   if(h) return { ...reste, planFixe: true, planDate: date, planHeure: h, echeance: date, echeanceFin: date };
   return { ...reste, echeance: date, echeanceFin: date };
 }
-const TYPES_GESTE_TELEPHONE = ['creer', 'faite', 'deplacer', 'liberer', 'modifier', 'police-creer', 'police-modifier'];
+const TYPES_GESTE_TELEPHONE = ['creer', 'faite', 'deplacer', 'liberer', 'modifier', 'police-creer', 'police-modifier', 'resume-modifier'];
 const PREFIXE_CONTACT_NOUVEAU = 'nouveau-';
 function contactDepuisGeste(x){
   const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -551,9 +551,41 @@ function policeDepuisGeste(op, polices){
   if(p.origine === 'abf-reco') maj.ajusteAilleurs = true;
   return { polices: polices.map(x => x.id === p.id ? maj : x), message: 'Produit « ' + maj.produit + ' » modifié' };
 }
+const RESUME_RUBRIQUES = [['bref', 'En bref'], ['situation', 'Situation et famille'], ['besoins', 'Besoins et chiffres'], ['presente', 'Ce qui a été présenté'],
+  ['objections', 'Objections et inquiétudes'], ['personnalite', 'Comment lui parler'], ['prochaine', 'Prochaine étape']];
+function lireResumeDossier(v){
+  if(!v || typeof v !== 'object') return null;
+  const src = v.rubriques && typeof v.rubriques === 'object' ? v.rubriques : v;
+  const r = {};
+  let plein = false;
+  RESUME_RUBRIQUES.forEach(([k]) => {
+    let x = src[k];
+    if(Array.isArray(x)) x = x.map(y => String(y == null ? '' : y).trim().replace(/^[-•]\s*/, '')).filter(Boolean).map(y => '- ' + y).join('\n');
+    x = typeof x === 'string' ? x.trim().slice(0, 1200) : '';
+    r[k] = x;
+    if(x) plein = true;
+  });
+  return plein ? r : null;
+}
+function resumeDossierStocke(v){
+  if(!v || typeof v !== 'object') return null;
+  const rubriques = lireResumeDossier(v.rubriques);
+  if(!rubriques) return null;
+  return { date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') ? v.date : '', par: ['ia', 'main', 'assistant'].indexOf(v.par) !== -1 ? v.par : 'ia', rubriques };
+}
 function appliquerGesteTache(agenda, tasks, obj, op, sansDossier){
   const liste = Array.isArray(tasks) ? tasks.slice() : [];
   if(!op || TYPES_GESTE_TELEPHONE.indexOf(op.type) === -1) throw new Error('Geste inconnu');
+  if(op.type === 'resume-modifier'){
+    if(sansDossier || !obj) throw new Error('Le résumé va toujours dans le dossier d’un client.');
+    const r = lireResumeDossier(op.resume || op.rubriques);
+    if(!r) throw new Error('Résumé vide ou illisible : donner au moins une rubrique (' + RESUME_RUBRIQUES.map(x => x[0]).join(', ') + ').');
+    const ancien = (obj.resumeDossier && obj.resumeDossier.rubriques) || {};
+    // Seules les rubriques données changent, sauf « remplacer: true » (tout le résumé).
+    const rubriques = {};
+    RESUME_RUBRIQUES.forEach(([k]) => { rubriques[k] = op.remplacer === true ? r[k] : (r[k] || ancien[k] || ''); });
+    return { tasks: liste, patch: { resumeDossier: { date: todayIso(), par: 'assistant', rubriques } }, message: 'Résumé du dossier mis à jour' };
+  }
   if(op.type === 'police-creer' || op.type === 'police-modifier'){
     if(sansDossier || !obj) throw new Error('Un produit va toujours dans le dossier d’un client.');
     const r = policeDepuisGeste(op, Array.isArray(obj.polices) ? obj.polices.slice() : []);
@@ -1794,7 +1826,7 @@ var CRM_METHODES = {
       ficheEntrante: (crm.ficheEntrante && typeof crm.ficheEntrante === 'object') ? crm.ficheEntrante : null,
       // Lien GoHighLevel : contact, opportunité, bases de la synchro de l'étape, notes envoyées.
       ghl: (crm.ghl && typeof crm.ghl === 'object' && !Array.isArray(crm.ghl)) ? crm.ghl : null,
-      stopMessage: !!crm.stopMessage, stopMessageLe: typeof crm.stopMessageLe === 'string' ? crm.stopMessageLe : '', aRepondu: !!crm.aRepondu, tutoiement: !!crm.tutoiement,
+      stopMessage: !!crm.stopMessage, stopMessageLe: typeof crm.stopMessageLe === 'string' ? crm.stopMessageLe : '', aRepondu: !!crm.aRepondu, tutoiement: !!crm.tutoiement, resumeDossier: resumeDossierStocke(crm.resumeDossier),
       aReponduLe: typeof crm.aReponduLe === 'string' ? crm.aReponduLe : '',
       stopApresRelances: typeof crm.stopApresRelances === 'number' ? crm.stopApresRelances : null,
       // Étiquettes libres (item 94).
@@ -1920,7 +1952,7 @@ var CRM_METHODES = {
     return val;
   }
 };
-var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","ETAPE_APPEL_LIBRE","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","sansAccentsMin","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
+var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","ETAPE_APPEL_LIBRE","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","RESUME_RUBRIQUES","lireResumeDossier","resumeDossierStocke","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","sansAccentsMin","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
 </script>
   <script>// Calendrier façon Google Agenda : la logique COMMUNE au CRM pour ordinateur et à la version
 // téléphone (mobile/). Ici, rien ne dessine : les deux écrans reçoivent les mêmes vues, les
