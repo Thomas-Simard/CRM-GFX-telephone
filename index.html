@@ -589,7 +589,9 @@ function lireScriptProchainAppel(v){
     conseil: tx(e.conseil, 500) })).filter(e => e.titre || e.dire || e.questions.length);
   const objections = (Array.isArray(v.objections) ? v.objections : []).filter(o => o && typeof o === 'object').slice(0, 8)
     .map(o => ({ objection: tx(o.objection, 200), reponse: tx(o.reponse), conseil: tx(o.conseil, 500) })).filter(o => o.objection);
-  const s = { objectif: tx(v.objectif, 300), preparation: li(v.preparation, 8, 500), ouverture: tx(v.ouverture), etapes, objections };
+  const rf = v.references && typeof v.references === 'object' && !Array.isArray(v.references) ? v.references : {};
+  const references = { quand: tx(rf.quand, 300), dire: tx(rf.dire), siHesite: tx(rf.siHesite), conseil: tx(rf.conseil, 500) };
+  const s = { objectif: tx(v.objectif, 300), preparation: li(v.preparation, 8, 500), ouverture: tx(v.ouverture), etapes, objections, references };
   return (s.ouverture || etapes.length || objections.length) ? s : null;
 }
 function scriptProchainAppelStocke(v){
