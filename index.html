@@ -477,7 +477,7 @@ function tacheDeplacee(t, date, heure){
   if(h) return { ...reste, planFixe: true, planDate: date, planHeure: h, echeance: date, echeanceFin: date };
   return { ...reste, echeance: date, echeanceFin: date };
 }
-const TYPES_GESTE_TELEPHONE = ['creer', 'faite', 'deplacer', 'liberer', 'modifier', 'police-creer', 'police-modifier', 'resume-modifier'];
+const TYPES_GESTE_TELEPHONE = ['creer', 'faite', 'deplacer', 'liberer', 'modifier', 'police-creer', 'police-modifier', 'resume-modifier', 'script-modifier'];
 const PREFIXE_CONTACT_NOUVEAU = 'nouveau-';
 function contactDepuisGeste(x){
   const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -573,6 +573,30 @@ function resumeDossierStocke(v){
   if(!rubriques) return null;
   return { date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') ? v.date : '', par: ['ia', 'main', 'assistant'].indexOf(v.par) !== -1 ? v.par : 'ia', rubriques };
 }
+const CHAMPS_SCRIPT_PERSO = [['revenuClient', 'revenu du client'], ['revenuConjoint', 'revenu du conjoint'], ['maison', 'valeur de la maison'], ['hypotheque', 'solde de l’hypothèque'],
+  ['dureeHypotheque', 'années d’hypothèque restantes'], ['renouvHypotheque', 'date de renouvellement de l’hypothèque'], ['dettes', 'autres dettes'], ['collective', 'assurance vie collective'],
+  ['vie', 'assurance vie individuelle en place'], ['vieDuree', 'années restantes de l’assurance vie'], ['naissanceClient', 'date de naissance du client'], ['naissanceConjoint', 'date de naissance du conjoint'],
+  ['fumeurClient', 'fumeur (client)'], ['fumeurConjoint', 'fumeur (conjoint)'], ['conjoint', 'en couple'], ['enfants', 'enfants'], ['objectifs', 'objectifs du client']];
+function lireScriptProchainAppel(v){
+  if(!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const tx = (x, max) => (typeof x === 'string' || typeof x === 'number') ? String(x).trim().slice(0, max || 1500) : '';
+  const li = (x, n, max) => (Array.isArray(x) ? x : (typeof x === 'string' ? x.split('\n') : [])).map(y => tx(y, max).replace(/^[-•]\s*/, '')).filter(Boolean).slice(0, n);
+  const cles = CHAMPS_SCRIPT_PERSO.map(c => c[0]);
+  const etapes = (Array.isArray(v.etapes) ? v.etapes : []).filter(e => e && typeof e === 'object').slice(0, 8).map(e => ({
+    titre: tx(e.titre, 80), but: tx(e.but, 300), dire: tx(e.dire), questions: li(e.questions, 6, 500),
+    champs: (Array.isArray(e.champs) ? e.champs : (typeof e.champs === 'string' ? e.champs.split(/[\s,;]+/) : [])).map(k => String(k == null ? '' : k).trim())
+      .filter((k, i, a) => cles.indexOf(k) !== -1 && a.indexOf(k) === i),
+    conseil: tx(e.conseil, 500) })).filter(e => e.titre || e.dire || e.questions.length);
+  const objections = (Array.isArray(v.objections) ? v.objections : []).filter(o => o && typeof o === 'object').slice(0, 8)
+    .map(o => ({ objection: tx(o.objection, 200), reponse: tx(o.reponse), conseil: tx(o.conseil, 500) })).filter(o => o.objection);
+  const s = { objectif: tx(v.objectif, 300), preparation: li(v.preparation, 8, 500), ouverture: tx(v.ouverture), etapes, objections };
+  return (s.ouverture || etapes.length || objections.length) ? s : null;
+}
+function scriptProchainAppelStocke(v){
+  const s = lireScriptProchainAppel(v);
+  if(!s) return null;
+  return { date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') ? v.date : '', par: ['ia', 'main', 'assistant'].indexOf(v.par) !== -1 ? v.par : 'ia', ...s };
+}
 function appliquerGesteTache(agenda, tasks, obj, op, sansDossier){
   const liste = Array.isArray(tasks) ? tasks.slice() : [];
   if(!op || TYPES_GESTE_TELEPHONE.indexOf(op.type) === -1) throw new Error('Geste inconnu');
@@ -585,6 +609,12 @@ function appliquerGesteTache(agenda, tasks, obj, op, sansDossier){
     const rubriques = {};
     RESUME_RUBRIQUES.forEach(([k]) => { rubriques[k] = op.remplacer === true ? r[k] : (r[k] || ancien[k] || ''); });
     return { tasks: liste, patch: { resumeDossier: { date: todayIso(), par: 'assistant', rubriques } }, message: 'Résumé du dossier mis à jour' };
+  }
+  if(op.type === 'script-modifier'){
+    if(sansDossier || !obj) throw new Error('Le script va toujours dans le dossier d’un client.');
+    const s = lireScriptProchainAppel(op.script);
+    if(!s) throw new Error('Script vide ou illisible : donner au moins « ouverture », des « etapes » ou des « objections ».');
+    return { tasks: liste, patch: { scriptProchainAppel: { date: todayIso(), par: 'assistant', ...s } }, message: 'Script du prochain appel mis à jour' };
   }
   if(op.type === 'police-creer' || op.type === 'police-modifier'){
     if(sansDossier || !obj) throw new Error('Un produit va toujours dans le dossier d’un client.');
@@ -1826,7 +1856,7 @@ var CRM_METHODES = {
       ficheEntrante: (crm.ficheEntrante && typeof crm.ficheEntrante === 'object') ? crm.ficheEntrante : null,
       // Lien GoHighLevel : contact, opportunité, bases de la synchro de l'étape, notes envoyées.
       ghl: (crm.ghl && typeof crm.ghl === 'object' && !Array.isArray(crm.ghl)) ? crm.ghl : null,
-      stopMessage: !!crm.stopMessage, stopMessageLe: typeof crm.stopMessageLe === 'string' ? crm.stopMessageLe : '', aRepondu: !!crm.aRepondu, tutoiement: !!crm.tutoiement, resumeDossier: resumeDossierStocke(crm.resumeDossier),
+      stopMessage: !!crm.stopMessage, stopMessageLe: typeof crm.stopMessageLe === 'string' ? crm.stopMessageLe : '', aRepondu: !!crm.aRepondu, tutoiement: !!crm.tutoiement, resumeDossier: resumeDossierStocke(crm.resumeDossier), scriptProchainAppel: scriptProchainAppelStocke(crm.scriptProchainAppel),
       aReponduLe: typeof crm.aReponduLe === 'string' ? crm.aReponduLe : '',
       stopApresRelances: typeof crm.stopApresRelances === 'number' ? crm.stopApresRelances : null,
       // Étiquettes libres (item 94).
@@ -1952,7 +1982,7 @@ var CRM_METHODES = {
     return val;
   }
 };
-var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","ETAPE_APPEL_LIBRE","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","RESUME_RUBRIQUES","lireResumeDossier","resumeDossierStocke","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","sansAccentsMin","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
+var CRM_COMMUN_NOMS = ["STAGES_DEFAUT","TYPES_ETAPE","TASK_CATEGORIES_DEFAUT","CATEGORIES_RENOMMEES","CATEGORIES_BASE_AJOUTEES","categorieTache","tacheCategorieAJour","STAGES_CONFIG","ETAPE_APPEL_LIBRE","STAGES","TYPES_PAR_ETAPE","TASK_CATEGORIES","PIPELINE_AGING_DEFAUT","PIPELINE_AGING","OBJECTIF_HEBDO_DEFAUT","OBJECTIF_HEBDO","TASK_RECURRENCE","recurrenceOption","MODELES_TACHES_DEFAUT","MODELES_TACHES","scorePriorite","typeEtape","estGagnee","estFinale","SEQUENCES_DEFAUT","SEQUENCES_BASE_AJOUTEES","SEQUENCES_SUIVI","normaliserSequences","dateEtapeSequence","tacheEtapeSequence","tacheBasculee","occurrenceSuivante","sequenceAContinuer","etapeSuivanteSequence","tacheDeplacee","TYPES_GESTE_TELEPHONE","PREFIXE_CONTACT_NOUVEAU","contactDepuisGeste","contactDoublon","tacheDepuisTelephone","policeDepuisGeste","RESUME_RUBRIQUES","lireResumeDossier","resumeDossierStocke","CHAMPS_SCRIPT_PERSO","lireScriptProchainAppel","scriptProchainAppelStocke","appliquerGesteTache","tacheAPartAgenda","tachesConformite","echeanceConformite","FUNNEL_STAGES","STAGES_GAGNEES","estNoShowEtape","estEtapeRdv","estTacheContact","RESULTATS_TACHE","libelleResultatTache","notesIssues","leadDateReponse","pourcentage","heureCouranteHHMM","canalTache","CRENEAUX_CONTACT","JOURS_SEMAINE","jourSemaineIso","leadContacts","JOURNAL_IA_DOSSIER","AGENDA_TYPES_DEFAUT","AGENDA_SEMAINE_DEFAUT","AGENDA_DUREES_DEFAUT","AGENDA_DUREE_DEFAUT","AGENDA_MARGE_DEFAUT","AGENDA_GRILLE_DEFAUT","AGENDA_DEBUT_SOIR_DEFAUT","JOURS_COURTS","hhmmValide","minDe","hhmmDe","heureLisible","normaliserAgenda","lundiIso","semaineDuJour","typeAgenda","plagesDuJour","typeAccepte","dureeTacheAgenda","blocagesDuJour","soustraireSegment","BORNES_MOMENT","PLANCHER_SOIR","debutSoirAgenda","soirSeulement","prefsAgendaClient","debutSelonPreferences","plagesAcceptant","repartirTachesSouples","planifierJournee","GRACE_TACHE_MANQUEE_MIN","majPrevuJournee","prochainJourAvecPlage","jourAvecPlageDes","policeLisible","resumeProduits","ICONES_CATEGORIE","iconeCategorie","PRODUIT_TYPES","TARIFICATION_STATUTS","STATUTS_POTENTIEL","estPotentiel","TAUX_COMMISSION_DEFAUT","TAUX_COMMISSION","tauxCommission","commissionEstimee","primeMensuellePolice","sansAccentsMin","policeIntacte","produitDepuisReco","chiffresReco","synchroniserPolicesAbf","MOIS_COURTS","DOSSIER_FICHES_ENTRANTES","DOSSIERS_TECHNIQUES","TACHES_SANS_DOSSIER_ID","TACHES_SANS_DOSSIER_NOM","CARACTERES_INTERDITS","nomDossierInvalide","SUBFOLDER_LABELS","FIXED_SUBFOLDERS","SEGMENTATION_DEFAUT","SEGMENTATION_OPTIONS","appliquerReglages","MOMENTS_CONTACT","momentsContact","normText","abfFraicheur","_todayCache","todayIso","todayEpoch","_minuitIso","lastNoteIso","daysBetween","addDays","COPIE_CONFLIT_CRM","COPIE_CONFLIT_RACINE","FICHIER_ABF_ENFANT","findAbfJsonHandle","ID_RACINE","CATEGORIE_ABF_RACINE","PROVENANCE_PAR_DEFAUT","estDossierClientDisque","RE_DOSSIER_MENAGE","estDossierMenageDisque","MAX_DOSSIERS_MENAGE","nbDossiersClientsDans","entreeIndexChemin","chiffresTel","telFiche","parseNotesRaw","joinNomDossier","splitNomDossier","fmtDate","prochainChangementAgeTarif","delaiLisible","texteChangementTarif","newGnId"];
 </script>
   <script>// Calendrier façon Google Agenda : la logique COMMUNE au CRM pour ordinateur et à la version
 // téléphone (mobile/). Ici, rien ne dessine : les deux écrans reçoivent les mêmes vues, les
